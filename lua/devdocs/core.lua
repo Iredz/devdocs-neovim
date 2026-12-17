@@ -11,11 +11,15 @@ C.defaults = {
   dir = vim.fn.stdpath("data") .. "/devdocs",
   --- Seconds before a cached (not downloaded) JSON file is fetched again.
   ttl = 30 * 24 * 3600,
+  --- Pages longer than this many lines open (and preview) only the section of the entry, because highlighting
+  --- thousands of lines is slow. Press `F` in the viewer for the full page. 0 always shows full pages.
+  section_lines = 800,
 }
 
 --- Data directory, always with a trailing slash.
 C.dir = nil
 C.ttl = C.defaults.ttl
+C.section_lines = C.defaults.section_lines
 
 --- Sets the data directory (`~` is expanded, a trailing slash is added).
 ---@param path string

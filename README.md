@@ -73,6 +73,14 @@ vim.pack.add({ "https://github.com/folke/snacks.nvim", "https://github.com/Iredz
 3. Press `<CR>` to search the entries of the doc: type to filter, and the right side previews the page.
 4. `<CR>` on an entry opens the page in a split. Press `q` to close the viewer.
 
+### Big pages
+
+Some docs keep all their entries in a single huge page (the whole Lua manual is one page with 6000+ lines, so
+highlighting it makes everything slow). For pages longer than `section_lines` (default 800), opening an entry and the
+preview show **only the section of that entry**, with a hint line on top. Press `F` in the viewer to load the full
+page. Small pages are always shown in full. A very long section is capped at `section_lines` lines, and entries without
+a fragment on a big page show the first `section_lines` lines. Set `section_lines = 0` to always show full pages.
+
 To search the *content* of a downloaded doc, use `:DevDocs grep <slug>` (or `require("devdocs").grep()`).
 
 ## Keybindings
@@ -90,6 +98,13 @@ To search the *content* of a downloaded doc, use `:DevDocs grep <slug>` (or `req
 
 The usual snacks.picker keys (`j`/`k`, `<C-n>`/`<C-p>`, ...) work too. In the filter input, `D`, `U` and `R` also work
 in normal mode.
+
+### Viewer
+
+| Key | Action |
+| --- | --- |
+| `q` | Close the viewer |
+| `F` | Show the full page (only when a big page was cut down to a section) |
 
 ### Entries window
 
@@ -134,6 +149,8 @@ require("devdocs").setup({
   dir = vim.fn.stdpath("data") .. "/devdocs",
   -- Seconds before a cached (not downloaded) JSON file is fetched again.
   ttl = 30 * 24 * 3600,
+  -- Pages longer than this many lines open only the section of the entry (see "Big pages"). 0 = always full pages.
+  section_lines = 800,
 })
 ```
 

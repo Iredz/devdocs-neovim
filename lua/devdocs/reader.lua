@@ -8,7 +8,8 @@ local Rd = {}
 ---@param title string
 ---@param lines string[]
 ---@param line? integer  Line to scroll to (anchor of the entry).
-function Rd.show(title, lines, line)
+---@param narrowed? { hint: string, full: fun() }  Set when only a section of a big page is shown.
+function Rd.show(title, lines, line, narrowed)
   local win
   for _, w in ipairs(vim.api.nvim_tabpage_list_wins(0)) do
     if vim.b[vim.api.nvim_win_get_buf(w)].devdocs then
@@ -27,6 +28,13 @@ function Rd.show(title, lines, line)
   vim.bo[buf].modifiable = false
   vim.b[buf].devdocs = true
   vim.keymap.set("n", "q", "<cmd>close<cr>", { buffer = buf, desc = "Close DevDocs" })
+  if narrowed then
+    vim.keymap.set("n", "F", narrowed.full, { buffer = buf, desc = "Show the full page" })
+    vim.api.nvim_buf_set_extmark(buf, vim.api.nvim_create_namespace("devdocs"), 0, 0, {
+      virt_lines = { { { narrowed.hint, "Comment" } } },
+      virt_lines_above = true,
+    })
+  end
   vim.api.nvim_win_set_buf(win, buf)
   pcall(vim.api.nvim_buf_set_name, buf, "devdocs://" .. title) -- after the swap the old buffer is already wiped
   vim.wo[win].wrap = true
@@ -35,6 +43,9 @@ function Rd.show(title, lines, line)
   if line then
     vim.api.nvim_win_set_cursor(win, { line, 0 })
     vim.cmd("normal! zt")
+  end
+  if narrowed then -- `zt` leaves no room for the hint (a virtual line above line 1): ask for one filler line
+    vim.fn.winrestview({ topline = 1, topfill = 1 })
   end
 end
 
@@ -77,6 +88,24 @@ function Rd.from_text(slug, page)
   return lines, anchors[page] or {}
 end
 
+--- Cuts a big page down to the section that starts at `line` (see `render.section`): a page with thousands of
+--- lines is slow to highlight, and a doc like Lua keeps all its entries in a single page.
+---@param lines string[]
+---@param line? integer
+---@return string[] lines, integer|nil line, boolean narrowed
+local function narrow(lines, line)
+  if C.section_lines <= 0 or #lines <= C.section_lines then
+    return lines, line, false
+  end
+  if not line then -- entry without a fragment on a big page: its beginning (capped), never the whole page
+    return vim.list_slice(lines, 1, C.section_lines), 1, true
+  elseif line > #lines then -- stale anchor (see `from_text`): show the page as it is
+    return lines, nil, false
+  end
+  local first, last = R.section(lines, line, C.section_lines)
+  return vim.list_slice(lines, first, last), 1, true
+end
+
 --- Lines and fragment line of an entry ONLY if they are already local (dumped text, or a db.json already in `mem`):
 --- it never touches the network nor decodes db.json from disk (the preview runs on every cursor move).
 ---@param slug string
@@ -86,13 +115,28 @@ function Rd.local_page(slug, entry)
   local page, frag = entry.path:match("^([^#]*)#?(.*)$")
   local lines, anchors = Rd.from_text(slug, page)
   if lines then
-    return lines, anchors[frag]
+    return narrow(lines, anchors[frag])
   end
   local db = C.mem[C.dir .. slug .. "/db.json"]
   if db and db[page] then
     local l, a = R.render(db[page])
-    return l, a[frag]
+    return narrow(l, a[frag])
   end
+end
+
+--- Shows a page in the viewer: the whole page, or only the entry's section when the page is big.
+local function display(slug, entry, lines, line, full)
+  local title = slug .. " / " .. entry.name
+  local shown, at, cut = lines, line, false
+  if not full then
+    shown, at, cut = narrow(lines, line)
+  end
+  Rd.show(title, shown, at, cut and {
+    hint = ("Section of a %d-line page. F: show the full page"):format(#lines),
+    full = function()
+      display(slug, entry, lines, line, true)
+    end,
+  } or nil)
 end
 
 --- Regenerates in the background the dumped text of a downloaded doc if it has an old format.
@@ -120,7 +164,7 @@ function Rd.open(slug, entry)
   local page, frag = entry.path:match("^([^#]*)#?(.*)$")
   local lines, anchors = Rd.from_text(slug, page) -- no need to decode the whole db.json (119-224 ms, tens of MB)
   if lines then
-    return Rd.show(slug .. " / " .. entry.name, lines, anchors[frag])
+    return display(slug, entry, lines, anchors[frag])
   end
   local dbp = C.dir .. slug .. "/db.json"
   C.cached(dbp, C.CDN .. slug .. "/db.json", function(db)
@@ -132,7 +176,7 @@ function Rd.open(slug, entry)
       return C.err("page not found: " .. page)
     end
     local lines2, anchors2 = R.render(db[page])
-    Rd.show(slug .. " / " .. entry.name, lines2, anchors2[frag])
+    display(slug, entry, lines2, anchors2[frag])
   end)
 end
 

@@ -33,13 +33,18 @@ require("devdocs.command")
 ---@class devdocs.Config
 ---@field dir? string  Where docs are stored. Default: `stdpath("data") .. "/devdocs"`.
 ---@field ttl? integer  Seconds before a cached (not downloaded) JSON file is fetched again. Default: 30 days.
+---@field section_lines? integer  Pages longer than this show only the entry's section (`F` shows it all). Default: 800.
 
 --- Optional configuration; the plugin works without calling it.
 ---@param opts? devdocs.Config
 function M.setup(opts)
   opts = vim.tbl_extend("force", C.defaults, opts or {})
+  vim.validate("dir", opts.dir, "string")
+  vim.validate("ttl", opts.ttl, "number")
+  vim.validate("section_lines", opts.section_lines, "number")
   C.set_dir(opts.dir)
   C.ttl = opts.ttl
+  C.section_lines = opts.section_lines
   M.dir = C.dir
 end
 

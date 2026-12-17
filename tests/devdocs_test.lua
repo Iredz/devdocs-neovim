@@ -522,6 +522,88 @@ write(D.dir .. "up/txt/.anchors.json", vim.json.encode({ v = av }))
 D.mem[D.dir .. "up/txt/.anchors.json"] = nil
 assert(pcall(D.entries, "up"))
 
+-- (y) big pages: only the section of the entry is shown, F shows the full page
+local Rr = require("devdocs.render")
+local BIG = '<h1 id="top">Top</h1><p>intro</p>'
+  .. '<h2 id="a">A</h2><p>a1</p><h3 id="a1">A1</h3><p>x</p><pre data-language="bash"># shell comment\nls</pre><p>tail</p>'
+  .. '<h2 id="b">B</h2><p>b1</p><p>b2</p>'
+local blines, banchors = Rr.render(BIG)
+local function sec(id, max)
+  local f, l = Rr.section(blines, banchors[id], max or 1000)
+  return vim.list_slice(blines, f, l)
+end
+local sa, sa1, sb = sec("a"), sec("a1"), sec("b")
+assert(sa[1]:find("## A", 1, true) and table.concat(sa, "\n"):find("A1", 1, true), "a heading includes its subsections")
+assert(table.concat(sa, "\n"):find("# shell comment", 1, true), "a `# comment` inside a code fence is not a heading")
+assert(not table.concat(sa, "\n"):find("## B", 1, true), "the section ends before the next heading of the same level")
+assert(
+  sa1[1]:find("### A1", 1, true) and not table.concat(sa1, "\n"):find("## B", 1, true),
+  "a subsection ends at the next ##"
+)
+assert(sb[#sb] ~= nil and table.concat(sb, "\n"):find("b2", 1, true), "the last section runs to the end of the page")
+assert(#sec("a", 3) == 3, "the section is capped to max lines")
+-- a nested fence: a "```lua" line inside a 4-backtick block must not close it
+local nest, nanch = Rr.render(
+  '<h2 id="n">N</h2><pre data-language="markdown">```lua\n# not heading\n```</pre><p>after</p><h2 id="m">M</h2>'
+)
+local nf, nl = Rr.section(nest, nanch.n, 1000)
+local ntext = table.concat(vim.list_slice(nest, nf, nl), "\n")
+assert(
+  ntext:find("# not heading", 1, true) and ntext:find("after", 1, true) and not ntext:find("## M", 1, true),
+  "nested fences: " .. ntext
+)
+assert(
+  Rr.section({ "plain", "text", "## H" }, 1, 10) ~= nil
+    and select(2, Rr.section({ "plain", "text", "## H" }, 1, 10)) == 2,
+  "without a heading it stops before the next heading"
+)
+
+setup_doc("big", BIG, "p/q#a1")
+dump_sync("big")
+D.setup({ dir = data, section_lines = 5 }) -- the test page has more lines than this
+D.entries("big") -- opens the first entry (the stub picks items[1])
+local bb = docbuf()
+local shown = vim.api.nvim_buf_get_lines(bb, 0, -1, false)
+assert(vim.deep_equal(shown, sec("a1", 5)), "only the section is shown: " .. vim.inspect(shown))
+local fmap = vim.fn.maparg("F", "n", false, true)
+assert(fmap.buffer == 1 and fmap.callback, "F is mapped in the viewer when a section is shown")
+assert(#vim.api.nvim_buf_get_extmarks(bb, vim.api.nvim_create_namespace("devdocs"), 0, -1, {}) == 1, "hint line")
+assert(vim.fn.winsaveview().topfill == 1, "the hint line is actually visible (topfill)")
+fmap.callback()
+local full = vim.api.nvim_buf_get_lines(docbuf(), 0, -1, false)
+assert(vim.deep_equal(full, blines), "F shows the full page")
+assert(vim.fn.maparg("F", "n", false, true).callback == nil, "no F map on a full page")
+-- the preview uses the same section
+local pl, pline = require("devdocs.reader").local_page("big", { path = "p/q#a1", name = "A1" })
+assert(vim.deep_equal(pl, sec("a1", 5)) and pline == 1, "the preview shows the section too")
+-- stale anchor beyond the end of the page, and an entry without a fragment
+local afile = D.dir .. "big/txt/.anchors.json"
+local adata = vim.json.decode(table.concat(vim.fn.readfile(afile), "\n"))
+adata.pages["p/q"].a1 = 9999
+write(afile, vim.json.encode(adata))
+D.mem[afile] = nil
+local ok_stale, stale = pcall(require("devdocs.reader").local_page, "big", { path = "p/q#a1", name = "A1" })
+assert(ok_stale and #stale == #blines, "a stale anchor shows the page as it is, without raising")
+local nofrag = require("devdocs.reader").local_page("big", { path = "p/q", name = "Q" })
+assert(#nofrag == 5, "no fragment on a big page: its first lines, capped: " .. #nofrag)
+-- the db.json path (no dumped text) cuts as well, for the viewer and for the preview
+dump_sync("big") -- restores the anchors
+os.remove(afile)
+D.mem[afile] = nil
+D.entries("big")
+assert(vim.deep_equal(vim.api.nvim_buf_get_lines(docbuf(), 0, -1, false), sec("a1", 5)), "db.json path: viewer cut")
+assert(
+  vim.deep_equal(require("devdocs.reader").local_page("big", { path = "p/q#a1", name = "A1" }), sec("a1", 5)),
+  "db.json path: preview cut"
+)
+-- setup validates its options
+assert(not pcall(D.setup, { section_lines = "800" }), "a non-numeric section_lines must fail in setup")
+-- section_lines = 0 turns it off
+D.setup({ dir = data, section_lines = 0 })
+D.entries("big")
+assert(vim.deep_equal(vim.api.nvim_buf_get_lines(docbuf(), 0, -1, false), blines), "0 disables sections")
+D.setup({ dir = data })
+
 -- (s) entities: a single pass, invalid ranges left intact, invisible characters removed
 local R = function(h)
   return table.concat(D.render(h), "\n")

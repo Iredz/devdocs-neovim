@@ -148,4 +148,35 @@ function R.render(html)
   return lines, anchors
 end
 
+--- Line range of the section that starts at `line`, for pages that hold many entries (e.g. the whole Lua manual
+--- is one page). When `line` is a Markdown heading the section ends before the next heading of the same or a
+--- higher level (so subsections are included); otherwise before the next heading of any level. Headings inside
+--- fenced code blocks (shell comments such as `# foo`) are not headings. The range is capped to `max` lines.
+---@param lines string[]
+---@param line integer
+---@param max integer
+---@return integer first, integer last
+function R.section(lines, line, max)
+  local level = #(lines[line]:match("^(#+) ") or "")
+  local last, fenced = line, nil -- `fenced`: length of the open fence, like render() closes them
+  for i = line + 1, math.min(#lines, line + max - 1) do
+    local l = lines[i]
+    local run = l:match("^(`+)")
+    if fenced then
+      if run and #run >= fenced and l:match("^`+%s*$") then
+        fenced = nil
+      end
+    elseif run and #run >= 3 then
+      fenced = #run
+    else
+      local h = #(l:match("^(#+) ") or "")
+      if h > 0 and (level == 0 or h <= level) then
+        break
+      end
+    end
+    last = i
+  end
+  return line, last
+end
+
 return R
