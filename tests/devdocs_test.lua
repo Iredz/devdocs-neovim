@@ -820,4 +820,60 @@ do
   vim.fn.readfile = real_readfile
 end
 
+-- (aa) the preview of a page that the viewer shows whole (under section_lines) is still cut to its section
+do
+  local Rd = require("devdocs.reader")
+  local paras = {}
+  for i = 1, 300 do
+    paras[#paras + 1] = "<p>filler " .. i .. "</p>"
+  end
+  local body = {}
+  for i = 1, 200 do -- a long section: longer than the preview limit
+    body[#body + 1] = "<p>body " .. i .. "</p>"
+  end
+  setup_doc(
+    "pv2",
+    table.concat(paras) .. '<h2 id="deep">Deep</h2>' .. table.concat(body) .. '<h2 id="next">Next</h2>',
+    "p/q#deep"
+  )
+  dump_sync("pv2")
+  D.setup({ dir = data }) -- default section_lines (800): this 600-line page is not cut for the viewer
+  local real_pick = D.pick
+  D.pick = function(o)
+    captured = o
+  end
+  D.entries("pv2")
+  local shown
+  captured.preview({
+    item = captured.items[1],
+    preview = {
+      reset = function() end,
+      set_lines = function(_, l)
+        shown = l
+      end,
+      highlight = function() end,
+      loc = function() end,
+    },
+  })
+  D.pick = real_pick
+  assert(shown and #shown <= 150, "the preview of a big page is capped: " .. tostring(shown and #shown))
+  local joined = table.concat(shown, "\n")
+  assert(
+    joined:find("## Deep", 1, true) and joined:find("body 1", 1, true) and not joined:find("## Next", 1, true),
+    "its section"
+  )
+  local whole = Rd.local_page("pv2", captured.items[1].entry)
+  assert(#whole > 150, "without a limit (the viewer) the page is whole: " .. #whole)
+  D.setup({ dir = data, section_lines = 100 }) -- a smaller section_lines wins over the preview limit
+  assert(#Rd.local_page("pv2", captured.items[1].entry, 150) <= 100, "section_lines is the ceiling")
+  D.setup({ dir = data })
+  -- the db.json route (no dumped text) honours the limit as well
+  os.remove(D.dir .. "pv2/txt/.anchors.json")
+  D.mem[D.dir .. "pv2/txt/.anchors.json"] = nil
+  D.mem[D.dir .. "pv2/db.json"] = vim.json.decode(table.concat(vim.fn.readfile(D.dir .. "pv2/db.json"), "\n"))
+  local viadb = Rd.local_page("pv2", captured.items[1].entry, 150)
+  assert(viadb and #viadb == 150, "db route: preview limit: " .. tostring(viadb and #viadb))
+  D.setup({ dir = data })
+end
+
 print("devdocs: all tests passed")

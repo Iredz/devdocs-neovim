@@ -116,17 +116,22 @@ end
 --- lines is slow to highlight, and a doc like Lua keeps all its entries in a single page.
 ---@param lines string[]
 ---@param line? integer
+---@param limit? integer  smaller than `section_lines` for the preview, which only needs what fits in its window
 ---@return string[] lines, integer|nil line, boolean narrowed
-local function narrow(lines, line)
-  if C.section_lines <= 0 or #lines <= C.section_lines then
+local function narrow(lines, line, limit)
+  if C.section_lines <= 0 then -- narrowing is off
+    return lines, line, false
+  end
+  local cap = math.min(limit or math.huge, C.section_lines)
+  if #lines <= cap then
     return lines, line, false
   end
   if not line then -- entry without a fragment on a big page: its beginning (capped), never the whole page
-    return vim.list_slice(lines, 1, C.section_lines), 1, true
+    return vim.list_slice(lines, 1, cap), 1, true
   elseif line > #lines then -- stale anchor (see `from_text`): show the page as it is
     return lines, nil, false
   end
-  local first, last = R.section(lines, line, C.section_lines)
+  local first, last = R.section(lines, line, cap)
   return vim.list_slice(lines, first, last), 1, true
 end
 
@@ -134,19 +139,20 @@ end
 --- it never touches the network nor decodes db.json from disk (the preview runs on every cursor move).
 ---@param slug string
 ---@param entry table
+---@param limit? integer  most lines to return for a big page (see `narrow`)
 ---@return string[]|nil lines, integer|nil line
-function Rd.local_page(slug, entry)
+function Rd.local_page(slug, entry, limit)
   local page, frag = entry.path:match("^([^#]*)#?(.*)$")
   local lines, anchors = Rd.from_text(slug, page)
   if lines then
-    return narrow(lines, anchors[frag])
+    return narrow(lines, anchors[frag], limit)
   end
   local db = C.mem[C.dir .. slug .. "/db.json"]
   if db and db[page] then
     local l, a = memo(db, page, function()
       return R.render(db[page])
     end)
-    return narrow(l, a[frag])
+    return narrow(l, a[frag], limit)
   end
 end
 

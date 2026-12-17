@@ -80,7 +80,8 @@ Some docs keep all their entries in a single huge page (the whole Lua manual is 
 highlighting it makes everything slow). For pages longer than `section_lines` (default 800), opening an entry and the
 preview show **only the section of that entry**, and the hint bar says so. Press `F` in the viewer to load the full
 page. Small pages are always shown in full. A very long section is capped at `section_lines` lines, and entries without
-a fragment on a big page show the first `section_lines` lines. Set `section_lines = 0` to always show full pages.
+a fragment on a big page show the first `section_lines` lines. The preview in the entries window is capped further, to 150 lines, because it only
+needs what fits in its window; the viewer still uses `section_lines`. Set `section_lines = 0` to always show full pages.
 
 To search the *content* of a downloaded doc, use `:DevDocs grep <slug>` (or `require("devdocs").grep()`).
 

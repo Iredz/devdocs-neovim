@@ -164,6 +164,10 @@ function M.docs(pick)
   end)
 end
 
+-- The preview runs on every cursor move and highlighting costs time per line (measured: a 700-line Go page added
+-- ~100 ms), while the window shows a few dozen lines: a big page previews only its section, capped to this.
+local PREVIEW_LINES = 150
+
 --- Fuzzy-finds entries inside `slug` (default: the last one used), with a preview on the right.
 ---@param slug? string
 function M.entries(slug)
@@ -192,7 +196,7 @@ function M.entries(slug)
         return { { ("%3d. "):format(item.idx), "SnacksPickerIdx" }, { item.text } }
       end,
       preview = function(ctx)
-        local lines, line = Rd.local_page(slug, ctx.item.entry)
+        local lines, line = Rd.local_page(slug, ctx.item.entry, PREVIEW_LINES)
         ctx.preview:reset()
         if not lines then
           return ctx.preview:set_lines({
