@@ -62,7 +62,7 @@ Any manager that puts the repository on the `runtimepath` works. The plugin regi
 `require("devdocs").setup()` is optional. With `vim.pack` (Neovim 0.12):
 
 ```lua
-vim.pack.add({ "https://github.com/folke/snacks.nvim", "https://github.com/YOUR_GITHUB_USER/devdocs-neovim" })
+vim.pack.add({ "https://github.com/folke/snacks.nvim", "https://github.com/Iredz/devdocs-neovim" })
 ```
 
 ## Usage
