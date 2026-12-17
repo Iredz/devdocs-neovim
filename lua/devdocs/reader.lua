@@ -68,6 +68,27 @@ function Rd.load_anchors(slug)
   end
 end
 
+-- The last page that was read or rendered. The preview asks for the same page on every cursor move (entries of a
+-- doc often share one page), and reading it from disk or rendering its HTML costs from 7 to 150 ms each time.
+-- `src` is the table the page comes from (the doc's anchors or its db.json): they are replaced, never edited, when a
+-- doc is downloaded, updated or removed (`mem` entries are dropped), so a different table is the invalidation. It is
+-- held weakly so that this cache never keeps a big db.json alive after `open` released it.
+local last = { src = setmetatable({}, { __mode = "v" }) }
+
+---@param src table  where the page comes from
+---@param page string
+---@param load fun(): string[]|nil, table<string, integer>|nil
+local function memo(src, page, load)
+  if last.src[1] ~= src or last.page ~= page then
+    last.lines, last.anchors = load()
+    last.src[1], last.page = src, page
+    if not last.lines then -- nothing usable: try again next time
+      last.page = nil
+    end
+  end
+  return last.lines, last.anchors
+end
+
 --- Lines and anchors of a page from the dumped text (`txt/`), or nil when it is not usable: doc never dumped,
 --- dump from another format version, invalid page path or unreadable file. Callers then fall back to db.json.
 --- shortcut: with two Neovim instances, one can keep stale anchors in `mem` after an Update in the other.
@@ -82,13 +103,13 @@ function Rd.from_text(slug, page)
   if not a or a.v ~= R.FORMAT then -- no anchors, or another format: `open` uses db.json and `upgrade` regenerates
     return
   end
-  local anchors = a.pages or {}
-  -- "b" keeps the final empty line of render() and does not touch CRs
-  local ok, lines = pcall(vim.fn.readfile, C.dir .. slug .. "/txt/" .. page .. ".md", "b")
-  if not ok then
-    return
-  end
-  return lines, anchors[page] or {}
+  return memo(a, slug .. "/" .. page, function()
+    -- "b" keeps the final empty line of render() and does not touch CRs
+    local ok, lines = pcall(vim.fn.readfile, C.dir .. slug .. "/txt/" .. page .. ".md", "b")
+    if ok then
+      return lines, (a.pages or {})[page] or {}
+    end
+  end)
 end
 
 --- Cuts a big page down to the section that starts at `line` (see `render.section`): a page with thousands of
@@ -122,7 +143,9 @@ function Rd.local_page(slug, entry)
   end
   local db = C.mem[C.dir .. slug .. "/db.json"]
   if db and db[page] then
-    local l, a = R.render(db[page])
+    local l, a = memo(db, page, function()
+      return R.render(db[page])
+    end)
     return narrow(l, a[frag])
   end
 end
@@ -179,7 +202,9 @@ function Rd.open(slug, entry)
     if not db[page] then
       return C.err("page not found: " .. page)
     end
-    local lines2, anchors2 = R.render(db[page])
+    local lines2, anchors2 = memo(db, page, function()
+      return R.render(db[page])
+    end)
     display(slug, entry, lines2, anchors2[frag])
   end)
 end

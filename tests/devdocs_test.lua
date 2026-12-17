@@ -770,4 +770,54 @@ D.setup({ dir = "relative/dir" })
 assert(vim.startswith(D.dir, "/"), D.dir)
 D.setup({ dir = data })
 
+-- (z) the preview asks for the same page on every cursor move: it is read / rendered once, not once per move
+do
+  local Rd, Rr = require("devdocs.reader"), require("devdocs.render")
+  local function entry(frag)
+    return { path = "p/q#" .. frag, name = frag }
+  end
+  local html = '<h1 id="a">A</h1><p>first</p><h2 id="b">B</h2><p>x</p><h2 id="c">C</h2>'
+  setup_doc("memo", html, "p/q#a")
+  Rd.open("memo", entry("a")) -- loads db.json into mem and renders the page (db.json route)
+  local renders, real_render = 0, Rr.render
+  Rr.render = function(h)
+    renders = renders + 1
+    return real_render(h)
+  end
+  for _, f in ipairs({ "a", "b", "c", "b" }) do
+    assert(Rd.local_page("memo", entry(f)), "db route: page for " .. f)
+  end
+  assert(renders == 0, "db route: the page the viewer rendered is reused: " .. renders)
+  -- another page (or another db.json) is rendered again, once
+  D.mem[D.dir .. "memo/db.json"] = { ["p/q"] = '<h1 id="a">A</h1><p>second</p>' }
+  local fresh = Rd.local_page("memo", entry("a"))
+  assert(table.concat(fresh, "\n"):find("second", 1, true) and renders == 1, "a new db.json invalidates: " .. renders)
+  Rd.local_page("memo", entry("a"))
+  assert(renders == 1, "and is then reused")
+  -- two pages of the same db.json: each one shows its own text (the cache is keyed by page too)
+  D.mem[D.dir .. "memo/db.json"] = { ["p/q"] = "<p>page q</p>", ["p/r"] = "<p>page r</p>" }
+  local pq = Rd.local_page("memo", { path = "p/q", name = "q" })
+  local pr = Rd.local_page("memo", { path = "p/r", name = "r" })
+  assert(table.concat(pq, "\n"):find("page q", 1, true) and table.concat(pr, "\n"):find("page r", 1, true), "per page")
+  Rr.render = real_render
+  -- the dumped text route: one readfile for any number of entries of the page
+  setup_doc("memo", html, "p/q#a")
+  D.mem[D.dir .. "memo/db.json"] = nil
+  dump_sync("memo")
+  local reads, real_readfile = 0, vim.fn.readfile
+  vim.fn.readfile = function(...)
+    reads = reads + 1
+    return real_readfile(...)
+  end
+  for _, f in ipairs({ "a", "b", "c", "b" }) do
+    assert(Rd.local_page("memo", entry(f)), "text route: page for " .. f)
+  end
+  assert(reads == 1, "text route: one read for the same page: " .. reads)
+  -- a new dump (update) replaces the anchors table: the page is read again and its new text shows
+  setup_doc("memo", html:gsub("first", "changed"), "p/q#a")
+  dump_sync("memo")
+  assert(table.concat(Rd.local_page("memo", entry("a")), "\n"):find("changed", 1, true), "a new dump invalidates")
+  vim.fn.readfile = real_readfile
+end
+
 print("devdocs: all tests passed")
