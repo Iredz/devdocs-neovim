@@ -367,8 +367,8 @@ local function dump_sync(slug)
   end)
   assert(done == true, "dump of " .. slug .. " failed: " .. vim.inspect(errors))
 end
-local V1 = '<h1 id="a">A</h1><p>uno</p><h2 id="sec">Sección</h2><pre>x &lt; y</pre><p>fin</p>'
-local V2 = '<h1 id="a">A</h1><p>uno</p><p>extra</p><p>más</p><h2 id="sec">Sección</h2><p>fin</p>'
+local V1 = '<h1 id="a">A</h1><p>one</p><h2 id="sec">Section</h2><pre>x &lt; y</pre><p>end</p>'
+local V2 = '<h1 id="a">A</h1><p>one</p><p>extra</p><p>more</p><h2 id="sec">Section</h2><p>end</p>'
 
 -- (m) open from txt/: same lines as render() and the #fragment lands on the right line, without touching db.json
 setup_doc("t", V1, "p/q#sec")
