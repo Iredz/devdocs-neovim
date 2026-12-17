@@ -876,4 +876,49 @@ do
   D.setup({ dir = data })
 end
 
+-- (bb) renderer polish found by rendering whole real docs
+do
+  local Rr = require("devdocs.render")
+  local function r(html)
+    return table.concat((Rr.render(html)), "\n")
+  end
+  assert(Rr.FORMAT >= 3, "output changed: dumps made before must regenerate")
+  -- named punctuation (SQLite) and the soft hyphen
+  local e = r("<p>&lsqb;expr&rsqb; &lpar;x&rpar; a&shy;b &rarr; &le;</p>")
+  assert(e:find("[expr] (x) ab → ≤", 1, true), "entities: " .. e)
+  -- site-specific fence names resolve to a parser name
+  for from, to in pairs({
+    markup = "html",
+    template = "html",
+    md = "markdown",
+    yml = "yaml",
+    psql = "sql",
+    ["js-nolint"] = "javascript",
+  }) do
+    local f = r('<pre data-language="' .. from .. '">x</pre>')
+    assert(f:find("```" .. to .. "\n", 1, true), from .. " -> " .. to .. ": " .. f)
+  end
+  assert(not r('<pre data-language="plaintext">x</pre>'):find("```plaintext", 1, true), "plaintext is no language")
+  -- the newline before </pre> is not a blank line inside the fence
+  local lines = Rr.render('<pre data-language="css">width: 1px;\n</pre>')
+  local close
+  for i, l in ipairs(lines) do
+    if l == "```" and i > 1 and lines[i - 1] == "width: 1px;" then
+      close = i
+    end
+  end
+  assert(close, "no blank line before the closing fence: " .. vim.inspect(lines))
+  -- one space after the hashes, even when the heading text starts with a space
+  assert(
+    r("<h2> SELECT</h2>"):find("\n## SELECT") or r("<h2> SELECT</h2>"):find("^## SELECT"),
+    "heading: " .. r("<h2> SELECT</h2>")
+  )
+  -- an SVG diagram with text says it is missing; an icon vanishes; script and style still go
+  local d = r("<p>a</p><svg><text>NATURAL</text><text>LEFT</text></svg><p>b</p>")
+  assert(d:find("_(diagram not shown)_", 1, true) and not d:find("NATURAL", 1, true), "diagram: " .. d)
+  local icon = r('<p>a</p><svg><path d="M0"/></svg><p>b</p>')
+  assert(not icon:find("diagram", 1, true) and icon:find("a", 1, true) and icon:find("b", 1, true), "icon: " .. icon)
+  assert(not r("<p>a</p><script>evil()</script><style>.x{}</style>"):find("evil", 1, true), "script and style")
+end
+
 print("devdocs: all tests passed")

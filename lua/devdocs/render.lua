@@ -4,7 +4,7 @@ local R = {}
 
 --- Version of the dumped-text format (fences, entities...). BUMP IT whenever `render()` changes its output:
 --- text dumped with another version (or none) is regenerated automatically when its doc is opened.
-R.FORMAT = 2
+R.FORMAT = 3
 
 -- Named entities that appear in the real docs (plus a few common ones). Unknown entities are left untouched.
 local ents = {
@@ -21,6 +21,65 @@ local ents = {
   reg = "®",
   trade = "™",
   times = "×",
+  shy = "", -- soft hyphen: invisible, and Neovim would draw it as <ad>
+  -- Punctuation spelled as names (SQLite writes its syntax with `&lsqb;expr&rsqb;`).
+  lsqb = "[",
+  rsqb = "]",
+  lbrack = "[",
+  rbrack = "]",
+  lpar = "(",
+  rpar = ")",
+  lcub = "{",
+  rcub = "}",
+  lbrace = "{",
+  rbrace = "}",
+  verbar = "|",
+  vert = "|",
+  bsol = "\\",
+  sol = "/",
+  colon = ":",
+  comma = ",",
+  period = ".",
+  excl = "!",
+  quest = "?",
+  num = "#",
+  dollar = "$",
+  percnt = "%",
+  ast = "*",
+  plus = "+",
+  equals = "=",
+  commat = "@",
+  Hat = "^",
+  lowbar = "_",
+  grave = "`",
+  semi = ";",
+  -- Symbols that are common in prose and in API docs.
+  rarr = "→",
+  larr = "←",
+  uarr = "↑",
+  darr = "↓",
+  harr = "↔",
+  rArr = "⇒",
+  lArr = "⇐",
+  le = "≤",
+  ge = "≥",
+  ne = "≠",
+  plusmn = "±",
+  deg = "°",
+  middot = "·",
+  bull = "•",
+  laquo = "«",
+  raquo = "»",
+  lsquo = "‘",
+  rsquo = "’",
+  ldquo = "“",
+  rdquo = "”",
+  sect = "§",
+  para = "¶",
+  micro = "µ",
+  frac12 = "½",
+  minus = "−",
+  infin = "∞",
 }
 
 --- Decodes HTML entities and removes invisible characters.
@@ -38,9 +97,9 @@ local function unent(s)
     end
     return ents[e] -- nil (unknown entity) keeps the original text
   end)
-  -- U+FEFF and U+200B are invisible, but Neovim draws them as <feff> / <200b>. Removed after decoding,
-  -- so the ones that come from `&#8203;` go away too (and also inside <pre>).
-  return (s:gsub("\239\187\191", ""):gsub("\226\128\139", ""))
+  -- U+FEFF, U+200B and the soft hyphen U+00AD (`&shy;`) are invisible, but Neovim draws them as <feff> / <200b> /
+  -- <ad>. Removed after decoding, so the ones that come from `&#8203;` go away too (and also inside <pre>).
+  return (s:gsub("\239\187\191", ""):gsub("\226\128\139", ""):gsub("\194\173", ""))
 end
 
 -- Tags that start a new line.
@@ -66,7 +125,21 @@ local block = {
 ---@param h string
 ---@return string
 local function inline(h)
-  h = h:gsub("<script.-</script>", ""):gsub("<style.-</style>", ""):gsub("%s+", " ")
+  -- Most fragments have none of these tags, so look for them cheaply before running the patterns.
+  if h:find("<script", 1, true) then
+    h = h:gsub("<script.-</script>", "")
+  end
+  if h:find("<style", 1, true) then
+    h = h:gsub("<style.-</style>", "")
+  end
+  if h:find("<svg", 1, true) then
+    -- A syntax diagram (SQLite) is an SVG whose words come out as a meaningless jumble: say it is missing.
+    -- Icons and other drawings without text just go away.
+    h = h:gsub("<svg.-</svg>", function(svg)
+      return svg:find("<text", 1, true) and "\n_(diagram not shown)_\n" or ""
+    end)
+  end
+  h = h:gsub("%s+", " ")
   h = h:gsub("<(/?)(%w+)[^>]*>", function(close, tag)
     if tag:match("^h%d$") then
       return close == "" and "\n\n" .. ("#"):rep(tonumber(tag:sub(2))) .. " " or "\n\n"
@@ -82,7 +155,8 @@ local function inline(h)
     end
     return block[tag] and "\n" or ""
   end)
-  return (unent(h):gsub(" *\n *", "\n"):gsub("\n\n\n+", "\n\n"))
+  -- `<h2> Title</h2>` would give "##  Title": keep one space after the hashes
+  return (unent(h):gsub(" *\n *", "\n"):gsub("\n(#+)  +", "\n%1 "):gsub("\n\n\n+", "\n\n"))
 end
 
 -- `data-language` values -> treesitter parser names. Neovim does not guess a fence language from a file
@@ -99,6 +173,25 @@ local FENCE_LANG = {
   none = "",
   text = "",
   plain = "",
+  plaintext = "",
+  txt = "",
+  output = "",
+  -- Names that other sites use for languages that have a parser under another name.
+  markup = "html",
+  template = "html", -- Vue templates
+  jinja = "html",
+  ["html+jinja"] = "html",
+  ["xml+django"] = "xml",
+  ["typescript+html"] = "typescript",
+  ["js-nolint"] = "javascript",
+  mjs = "javascript",
+  cjs = "javascript",
+  md = "markdown",
+  yml = "yaml",
+  psql = "sql",
+  pgsql = "sql",
+  sqlite3 = "sql",
+  apacheconf = "apache",
 }
 
 --- Renders a DevDocs page.
@@ -119,7 +212,7 @@ function R.render(html)
     out[#out + 1] = inline(html:sub(pos, s - 1))
     local lang = attrs:match('data%-language="([^"]*)"') or ""
     lang = (FENCE_LANG[lang] or lang):gsub("[^%w_+-]", "") -- sanitized: it ends up inside the fence line
-    local code = unent((body:gsub("<[^>]*>", "")))
+    local code = unent((body:gsub("<[^>]*>", ""))):gsub("\n+$", "") -- the newline before </pre> is not a blank line
     local fence = "```"
     for run in code:gmatch("`+") do -- the fence must be longer than any run of backticks in the code
       if #run >= #fence then

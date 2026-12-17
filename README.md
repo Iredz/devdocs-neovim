@@ -34,6 +34,12 @@ Read [DevDocs](https://devdocs.io) inside Neovim: fuzzy-find any documentation, 
 Optional: treesitter parsers for the languages you read (code highlighting), and a Markdown renderer such as
 [render-markdown.nvim](https://github.com/MeanderingProgrammer/render-markdown.nvim) for a nicer reading buffer.
 
+A code block is only highlighted when you have the treesitter parser of its language: if a doc shows plain code,
+install the parser (for example `:TSInstall sql` for the PostgreSQL and SQLite docs). Names that other sites use for a
+language are mapped to the parser name (`markup` to `html`, `yml` to `yaml`, `psql` to `sql`, ...). Blocks that the doc
+does not label with a language stay plain, and the syntax diagrams of the SQLite docs (SVG) are replaced by
+`_(diagram not shown)_`.
+
 ## Installation
 
 ### lazy.nvim
