@@ -567,12 +567,26 @@ local shown = vim.api.nvim_buf_get_lines(bb, 0, -1, false)
 assert(vim.deep_equal(shown, sec("a1", 5)), "only the section is shown: " .. vim.inspect(shown))
 local fmap = vim.fn.maparg("F", "n", false, true)
 assert(fmap.buffer == 1 and fmap.callback, "F is mapped in the viewer when a section is shown")
-assert(#vim.api.nvim_buf_get_extmarks(bb, vim.api.nvim_create_namespace("devdocs"), 0, -1, {}) == 1, "hint line")
-assert(vim.fn.winsaveview().topfill == 1, "the hint line is actually visible (topfill)")
+assert(vim.wo.winbar:find("Section of a", 1, true) and vim.wo.winbar:find("F: full page", 1, true), "winbar hint")
 fmap.callback()
 local full = vim.api.nvim_buf_get_lines(docbuf(), 0, -1, false)
 assert(vim.deep_equal(full, blines), "F shows the full page")
 assert(vim.fn.maparg("F", "n", false, true).callback == nil, "no F map on a full page")
+-- S: search another section of the same doc from inside the viewer (also on a full page), with the hint line
+local fb = docbuf()
+assert(vim.b[fb].devdocs_slug == "big", "the viewer remembers its doc")
+local smap = vim.fn.maparg("S", "n", false, true)
+assert(smap.buffer == 1 and smap.callback, "S is mapped in the viewer")
+assert(vim.wo.winbar:find("S: search this doc", 1, true), "the hint mentions S: " .. vim.wo.winbar)
+assert(not vim.wo.winbar:find("F: full page", 1, true), "no F in the hint of a full page")
+local searched
+local real_entries_fn = D.entries
+D.entries = function(sl)
+  searched = sl
+end
+smap.callback()
+D.entries = real_entries_fn
+assert(searched == "big", "S searches the entries of the doc being read: " .. tostring(searched))
 -- the preview uses the same section
 local pl, pline = require("devdocs.reader").local_page("big", { path = "p/q#a1", name = "A1" })
 assert(vim.deep_equal(pl, sec("a1", 5)) and pline == 1, "the preview shows the section too")
@@ -598,6 +612,25 @@ assert(
 )
 -- setup validates its options
 assert(not pcall(D.setup, { section_lines = "800" }), "a non-numeric section_lines must fail in setup")
+-- an entry deep in a page that is NOT cut lands at the top of the window (regression: the entry sat at the bottom)
+local TALL = {}
+for i = 1, 150 do
+  TALL[#TALL + 1] = "<p>line " .. i .. "</p>"
+end
+setup_doc("tall", table.concat(TALL) .. '<h2 id="deep">Deep</h2><p>end</p>', "p/q#deep")
+D.setup({ dir = data }) -- default section_lines: the page is not cut
+D.entries("tall")
+local _, tw = docbuf()
+vim.cmd("redraw")
+local tview = vim.api.nvim_win_call(tw, vim.fn.winsaveview)
+assert(tview.topline == tview.lnum, "the entry heading is the first visible line: " .. vim.inspect(tview))
+-- the hint goes away with the viewer: another buffer in that window shows the window's own winbar again
+assert(vim.wo[tw].winbar:find("S: search", 1, true), "the viewer set its hint")
+vim.api.nvim_win_set_buf(tw, vim.api.nvim_create_buf(false, true))
+assert(
+  not vim.wo[tw].winbar:find("S: search", 1, true),
+  "the hint does not stay on other buffers: " .. vim.wo[tw].winbar
+)
 -- section_lines = 0 turns it off
 D.setup({ dir = data, section_lines = 0 })
 D.entries("big")

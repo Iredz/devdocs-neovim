@@ -71,13 +71,14 @@ vim.pack.add({ "https://github.com/folke/snacks.nvim", "https://github.com/Iredz
 2. Move to a doc and press `D` to download it (optional: without downloading, pages are fetched on demand and
    cached for 30 days).
 3. Press `<CR>` to search the entries of the doc: type to filter, and the right side previews the page.
-4. `<CR>` on an entry opens the page in a split. Press `q` to close the viewer.
+4. `<CR>` on an entry opens the page in a split. Press `S` inside it to search another section of the same doc,
+   and `q` to close the viewer. A hint bar (the window's `winbar`) at the top of the viewer lists these keys.
 
 ### Big pages
 
 Some docs keep all their entries in a single huge page (the whole Lua manual is one page with 6000+ lines, so
 highlighting it makes everything slow). For pages longer than `section_lines` (default 800), opening an entry and the
-preview show **only the section of that entry**, with a hint line on top. Press `F` in the viewer to load the full
+preview show **only the section of that entry**, and the hint bar says so. Press `F` in the viewer to load the full
 page. Small pages are always shown in full. A very long section is capped at `section_lines` lines, and entries without
 a fragment on a big page show the first `section_lines` lines. Set `section_lines = 0` to always show full pages.
 
@@ -103,6 +104,7 @@ in normal mode.
 
 | Key | Action |
 | --- | --- |
+| `S` | **S**earch another section of the same doc (no need to start over from the docs list) |
 | `q` | Close the viewer |
 | `F` | Show the full page (only when a big page was cut down to a section) |
 

@@ -8,8 +8,9 @@ local Rd = {}
 ---@param title string
 ---@param lines string[]
 ---@param line? integer  Line to scroll to (anchor of the entry).
----@param narrowed? { hint: string, full: fun() }  Set when only a section of a big page is shown.
-function Rd.show(title, lines, line, narrowed)
+---@param opts { slug: string, total?: integer, full?: fun() }  `slug`: doc being read (for `S`). `total` and `full`:
+---  set when only a section of a big page is shown (`total` = lines of the whole page, `full` loads it).
+function Rd.show(title, lines, line, opts)
   local win
   for _, w in ipairs(vim.api.nvim_tabpage_list_wins(0)) do
     if vim.b[vim.api.nvim_win_get_buf(w)].devdocs then
@@ -27,15 +28,20 @@ function Rd.show(title, lines, line, narrowed)
   vim.bo[buf].filetype = "markdown"
   vim.bo[buf].modifiable = false
   vim.b[buf].devdocs = true
+  vim.b[buf].devdocs_slug = opts.slug
   vim.keymap.set("n", "q", "<cmd>close<cr>", { buffer = buf, desc = "Close DevDocs" })
-  if narrowed then
-    vim.keymap.set("n", "F", narrowed.full, { buffer = buf, desc = "Show the full page" })
-    vim.api.nvim_buf_set_extmark(buf, vim.api.nvim_create_namespace("devdocs"), 0, 0, {
-      virt_lines = { { { narrowed.hint, "Comment" } } },
-      virt_lines_above = true,
-    })
+  vim.keymap.set("n", "S", function() -- jump to another section of the same doc without starting from scratch
+    require("devdocs").entries(opts.slug)
+  end, { buffer = buf, desc = "Search this doc" })
+  local hint = "S: search this doc · q: close"
+  if opts.full then
+    vim.keymap.set("n", "F", opts.full, { buffer = buf, desc = "Show the full page" })
+    hint = ("Section of a %d-line page · F: full page · "):format(opts.total) .. hint
   end
   vim.api.nvim_win_set_buf(win, buf)
+  -- The hint lives in the window's winbar: always visible, whatever line the entry lands on. Neovim puts the
+  -- window's own winbar back by itself when the window shows another buffer.
+  vim.wo[win].winbar = hint
   pcall(vim.api.nvim_buf_set_name, buf, "devdocs://" .. title) -- after the swap the old buffer is already wiped
   vim.wo[win].wrap = true
   vim.wo[win].linebreak = true
@@ -43,9 +49,6 @@ function Rd.show(title, lines, line, narrowed)
   if line then
     vim.api.nvim_win_set_cursor(win, { line, 0 })
     vim.cmd("normal! zt")
-  end
-  if narrowed then -- `zt` leaves no room for the hint (a virtual line above line 1): ask for one filler line
-    vim.fn.winrestview({ topline = 1, topfill = 1 })
   end
 end
 
@@ -131,12 +134,13 @@ local function display(slug, entry, lines, line, full)
   if not full then
     shown, at, cut = narrow(lines, line)
   end
-  Rd.show(title, shown, at, cut and {
-    hint = ("Section of a %d-line page. F: show the full page"):format(#lines),
-    full = function()
+  Rd.show(title, shown, at, {
+    slug = slug,
+    total = cut and #lines or nil,
+    full = cut and function()
       display(slug, entry, lines, line, true)
-    end,
-  } or nil)
+    end or nil,
+  })
 end
 
 --- Regenerates in the background the dumped text of a downloaded doc if it has an old format.
